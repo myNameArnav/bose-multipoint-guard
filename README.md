@@ -50,20 +50,38 @@ Measured with one phone:
 Reconnecting the headphones **from the Mac** makes the Mac the most recent
 source, and the heartbeat moves to the Mac. That fix lasts until the phone
 reconnects, for example when the headphones are power-cycled or come back into
-range.
+range. In practice this rarely sticks: see Status below.
 
-## Fix
+## Status: reconnecting doesn't fix it, so boseguard only logs
 
-`boseguard` is a small background agent. It reads `bluetoothd`'s log and
-reconnects the headphones from the Mac (an audio gap of about 4 s) when either
-of these happens:
+In two weeks of use (22 Nov to 4 Dec 2026), all 67 reconnects came from
+rule B (below), and the ReTx bursts usually came back within minutes. In a
+phone log captured right after a reconnect, the phone still received the
+heartbeat even though the Mac received it too. Rule B then fired again 3 to
+5 minutes later, in loops of 5 or 6. Each reconnect costs a gap of about
+4 s and pauses whatever is playing on the Mac, which is worse than the
+static it was meant to remove.
+
+So `boseguard` now **only logs by default**: heartbeats, ReTx bursts, and the
+reconnects it would have made. It never disconnects the headphones unless you
+install it with `--reconnect`. The short burst of static every 55 s is the
+lesser evil.
+
+The real fix has to come from Android (stop forcing the link active for an
+AT command it doesn't understand) or Bose (stop sending the report to Android).
+Reported as [b/589220070](https://issuetracker.google.com/issues/589220070).
+
+## What `--reconnect` does
+
+With `--reconnect`, boseguard reads `bluetoothd`'s log and reconnects the
+headphones from the Mac when either of these happens:
 
 - **A:** The headphones have been connected to the Mac for 2 minutes, but the
   Mac hasn't received a heartbeat in 2 minutes (two missed beats). That means
   the heartbeat has moved to the phone.
 - **B:** While audio is streaming, ReTx bursts start within about 2 s of the
   Mac's heartbeat for 3 cycles in a row. That means the phone is getting it
-  too, which happens for a while after the phone reconnects.
+  too.
 
 Safety limits:
 
@@ -71,11 +89,7 @@ Safety limits:
 - If the connect step fails, it retries, so the headphones aren't left
   disconnected from the Mac.
 - After a reconnect, the Mac must get a heartbeat within 150 s. If it doesn't,
-  rule A pauses for 30 minutes. That way a change in macOS's log format can't
-  turn into a reconnect loop.
-
-You don't need to change anything on the phone or the headphones, and phone
-calls keep working on the phone.
+  rule A pauses for 30 minutes.
 
 ## Install
 
@@ -83,14 +97,14 @@ Requires macOS with the Xcode Command Line Tools (`swiftc`).
 
 ```sh
 system_profiler SPBluetoothDataType      # find your headphones' address
-./install.sh AA-BB-CC-DD-EE-FF
+./install.sh AA-BB-CC-DD-EE-FF               # log only (default)
+./install.sh AA-BB-CC-DD-EE-FF --reconnect   # old behaviour
 ```
 
 The first time it connects or disconnects the headphones, macOS may ask you to
 allow Bluetooth access.
 
 - Log: `~/Library/Logs/boseguard.log`
-- Try it without reconnecting anything: `swiftc -O boseguard.swift -o boseguard && ./boseguard <addr> --dry-run`
 - Remove: `./uninstall.sh`
 
 ## Diagnose
