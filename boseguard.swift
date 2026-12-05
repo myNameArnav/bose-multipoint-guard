@@ -25,7 +25,8 @@
 //    reconnect loop if macOS changes its log format.
 //
 // Build: swiftc -O boseguard.swift -o boseguard
-// Run:   boseguard <address> [--dry-run]   (install.sh sets it up as a LaunchAgent)
+// Run:   boseguard <address> [--reconnect]   (install.sh sets it up as a LaunchAgent)
+//        Without --reconnect it only logs: it never disconnects the headphones.
 import Foundation
 import IOBluetooth
 
@@ -38,8 +39,11 @@ let maxReconnectsPerHour = 6
 
 // ---- setup ------------------------------------------------------------------
 let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("--") }
-guard let addr = args.first else { print("usage: boseguard <headphone-address, e.g. AA-BB-CC-DD-EE-FF> [--dry-run]"); exit(64) }
-let dryRun = CommandLine.arguments.contains("--dry-run")
+guard let addr = args.first else { print("usage: boseguard <headphone-address, e.g. AA-BB-CC-DD-EE-FF> [--reconnect]"); exit(64) }
+// Reconnecting is opt-in. The phone usually keeps getting the heartbeat even
+// after a Mac-side reconnect, so a reconnect costs a 4 s gap and a media pause
+// and fixes nothing (rule B looped every 3-5 min in practice).
+let dryRun = !CommandLine.arguments.contains("--reconnect")
 guard let dev = IOBluetoothDevice(addressString: addr) else { print("no device \(addr)"); exit(1) }
 
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/boseguard.log")
@@ -117,10 +121,10 @@ func reconnect(_ reason: String) {
     let now = Date()
     reconnectTimes = reconnectTimes.filter { now.timeIntervalSince($0) < 3600 }
     if now.timeIntervalSince(lastReconnect) < minGapBetweenReconnects || reconnectTimes.count >= maxReconnectsPerHour {
-        log("would reconnect (\(reason)) but rate-limited"); return
+        return
     }
     lastReconnect = now; reconnectTimes.append(now)
-    if dryRun { log("DRY RUN reconnect: \(reason)"); return }
+    if dryRun { log("would reconnect (monitor only): \(reason)"); return }
 
     log("reconnecting: \(reason)")
     let closed = dev.closeConnection()
@@ -200,7 +204,7 @@ func evaluate() {
     if hits == 3 { reconnect("ReTx bursts right after the heartbeat for 3 cycles; the phone is getting it too") }
 }
 
-log("boseguard started for \(addr)\(dryRun ? " (dry run)" : "")")
+log("boseguard started for \(addr)\(dryRun ? " (monitor only, never reconnects)" : " (reconnects enabled)")")
 let timer = DispatchSource.makeTimerSource(queue: .main)
 timer.schedule(deadline: .now() + 5, repeating: 5)
 timer.setEventHandler { evaluate() }
